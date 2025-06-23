@@ -2288,9 +2288,25 @@ wasm_runtime_access_exce_check_guard_page()
 #if WASM_ENABLE_INSTRUCTION_METERING != 0
 void
 wasm_runtime_set_instruction_count_limit(WASMExecEnv *exec_env,
-                                         int instructions_to_execute)
+                                         int64 instructions_to_execute)
 {
+    if(instructions_to_execute == -1)
+        instructions_to_execute = INT64_MAX;
     exec_env->instructions_to_execute = instructions_to_execute;
+}
+
+int64
+wasm_runtime_get_instruction_count_limit(WASMExecEnv *exec_env)
+{
+    return exec_env->instructions_to_execute;
+}
+
+void
+wasm_runtime_set_instruction_schedule(WASMExecEnv *exec_env,
+                                         int64 const *instructions_schedule)
+{
+    for(int i = 0; i < 256; ++i)
+        exec_env->instructions_schedule[i] = instructions_schedule[i];
 }
 #endif
 
@@ -7348,7 +7364,7 @@ wasm_runtime_is_import_func_linked(const char *module_name,
                                    const char *func_name)
 {
     return wasm_native_resolve_symbol(module_name, func_name, NULL, NULL, NULL,
-                                      NULL);
+                                      NULL, NULL);
 }
 
 bool
@@ -7805,13 +7821,14 @@ wasm_runtime_get_module_name(wasm_module_t module)
 bool
 wasm_runtime_detect_native_stack_overflow(WASMExecEnv *exec_env)
 {
+#if WASM_DISABLE_STACK_HW_BOUND_CHECK == 0
     uint8 *boundary = exec_env->native_stack_boundary;
     RECORD_STACK_USAGE(exec_env, (uint8 *)&boundary);
     if (boundary == NULL) {
         /* the platform doesn't support os_thread_get_stack_boundary */
         return true;
     }
-#if defined(OS_ENABLE_HW_BOUND_CHECK) && WASM_DISABLE_STACK_HW_BOUND_CHECK == 0
+#if defined(OS_ENABLE_HW_BOUND_CHECK)
     uint32 page_size = os_getpagesize();
     uint32 guard_page_count = STACK_OVERFLOW_CHECK_GUARD_PAGE_COUNT;
     boundary = boundary + page_size * guard_page_count;
@@ -7821,6 +7838,7 @@ wasm_runtime_detect_native_stack_overflow(WASMExecEnv *exec_env)
                                    "native stack overflow");
         return false;
     }
+#endif
     return true;
 }
 
@@ -7843,7 +7861,7 @@ wasm_runtime_detect_native_stack_overflow_size(WASMExecEnv *exec_env,
     boundary = boundary - WASM_STACK_GUARD_SIZE + requested_size;
     if ((uint8 *)&boundary < boundary) {
         wasm_runtime_set_exception(wasm_runtime_get_module_inst(exec_env),
-                                   "native stack overflow");
+                                   "native s stack overflow");
         return false;
     }
     return true;
